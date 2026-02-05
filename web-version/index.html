@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Super Mario - Web Version</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            font-family: 'Press Start 2P', 'Courier New', monospace;
+            overflow: hidden;
+        }
+
+        .game-wrapper {
+            text-align: center;
+        }
+
+        .game-title {
+            color: #e94560;
+            font-size: 28px;
+            margin-bottom: 15px;
+            text-shadow: 3px 3px 0 #ff6b6b, 5px 5px 0 rgba(0,0,0,0.3);
+            animation: titleBounce 1s ease-in-out infinite alternate;
+        }
+
+        @keyframes titleBounce {
+            from { transform: translateY(0); }
+            to { transform: translateY(-5px); }
+        }
+
+        .game-container {
+            position: relative;
+            border: 4px solid #e94560;
+            border-radius: 10px;
+            box-shadow: 0 0 30px rgba(233, 69, 96, 0.5), inset 0 0 20px rgba(0,0,0,0.3);
+        }
+
+        canvas {
+            display: block;
+            border-radius: 6px;
+            background: #87CEEB;
+        }
+
+        .controls-info {
+            margin-top: 15px;
+            color: #fff;
+            font-size: 10px;
+            line-height: 1.8;
+        }
+
+        .controls-info span {
+            background: rgba(233, 69, 96, 0.3);
+            padding: 3px 8px;
+            border-radius: 4px;
+            margin: 0 3px;
+        }
+
+        .mobile-controls {
+            display: none;
+            margin-top: 20px;
+            gap: 10px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .mobile-btn {
+            width: 70px;
+            height: 70px;
+            border: none;
+            border-radius: 50%;
+            font-size: 24px;
+            cursor: pointer;
+            transition: all 0.1s;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        .mobile-btn:active {
+            transform: scale(0.9);
+        }
+
+        .btn-move {
+            background: linear-gradient(145deg, #4a90d9, #357abd);
+            color: white;
+            box-shadow: 0 4px 15px rgba(74, 144, 217, 0.4);
+        }
+
+        .btn-jump {
+            background: linear-gradient(145deg, #e94560, #d63447);
+            color: white;
+            box-shadow: 0 4px 15px rgba(233, 69, 96, 0.4);
+            width: 90px;
+            height: 90px;
+            font-size: 14px;
+        }
+
+        .direction-pad {
+            display: grid;
+            grid-template-columns: repeat(3, 60px);
+            grid-template-rows: repeat(2, 60px);
+            gap: 5px;
+        }
+
+        .direction-pad .mobile-btn {
+            width: 60px;
+            height: 60px;
+        }
+
+        @media (max-width: 850px) {
+            .game-title { font-size: 20px; }
+            canvas { width: 100%; height: auto; }
+            .mobile-controls { display: flex; }
+            .controls-info { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="game-wrapper">
+        <h1 class="game-title">🍄 SUPER MARIO 🍄</h1>
+        <div class="game-container">
+            <canvas id="gameCanvas" width="800" height="500"></canvas>
+        </div>
+        <div class="controls-info">
+            <span>← →</span> atau <span>A D</span> Bergerak |
+            <span>SPACE</span> atau <span>W</span> Lompat |
+            <span>ESC</span> Pause
+        </div>
+        <div class="mobile-controls">
+            <div class="direction-pad">
+                <div></div>
+                <button class="mobile-btn btn-move" id="btnUp">↑</button>
+                <div></div>
+                <button class="mobile-btn btn-move" id="btnLeft">←</button>
+                <button class="mobile-btn btn-move" id="btnDown">↓</button>
+                <button class="mobile-btn btn-move" id="btnRight">→</button>
+            </div>
+            <button class="mobile-btn btn-jump" id="btnJump">JUMP</button>
+        </div>
+    </div>
+
+    <script>
+        // ==================== GAME SETUP ====================
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Konstanta Game
+        const GRAVITY = 0.5;
+        const JUMP_STRENGTH = -13;
+        const PLAYER_SPEED = 5;
+        const ENEMY_SPEED = 1.5;
+
+        // State Game
+        let gameState = 'menu'; // menu, playing, paused, gameOver
+        let score = 0;
+        let coins = 0;
+        let lives = 3;
+        let level = 1;
+        let highScore = localStorage.getItem('marioHighScore') || 0;
+
+        // Input
+        const keys = {
+            left: false,
+            right: false,
+            up: false,
+            space: false
+        };
+
+        // ==================== PLAYER CLASS ====================
+        class Player {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 35;
+                this.height = 45;
+                this.velX = 0;
+                this.velY = 0;
+                this.onGround = false;
+                this.facingRight = true;
+                this.invincible = false;
+                this.invincibleTimer = 0;
+                this.animFrame = 0;
+                this.animTimer = 0;
+            }
+
+            update(platforms, enemies, coinsArray) {
+                // Horizontal movement
+                this.velX = 0;
+                if (keys.left) {
+                    this.velX = -PLAYER_SPEED;
+                    this.facingRight = false;
+                }
+                if (keys.right) {
+                    this.velX = PLAYER_SPEED;
+                    this.facingRight = true;
+                }
+
+                // Jump
+                if ((keys.up || keys.space) && this.onGround) {
+                    this.velY = JUMP_STRENGTH;
+                    this.onGround = false;
+                }
+
+                // Gravity
+                this.velY += GRAVITY;
+                if (this.velY > 15) this.velY = 15;
+
+                // Animation
+                if (this.velX !== 0) {
+                    this.animTimer++;
+                    if (this.animTimer > 8) {
+                        this.animFrame = (this.animFrame + 1) % 2;
+                        this.animTimer = 0;
+                    }
+                } else {
+                    this.animFrame = 0;
+                }
+
+                // Horizontal collision
+                this.x += this.velX;
+                for (let platform of platforms) {
+                    if (this.collidesWith(platform)) {
+                        if (this.velX > 0) {
+                            this.x = platform.x - this.width;
+                        } else if (this.velX < 0) {
+                            this.x = platform.x + platform.width;
+                        }
+                    }
+                }
+
+                // Vertical collision
+                this.y += this.velY;
+                this.onGround = false;
+                for (let platform of platforms) {
+                    if (this.collidesWith(platform)) {
+                        if (this.velY > 0) {
+                            this.y = platform.y - this.height;
+                            this.velY = 0;
+                            this.onGround = true;
+                        } else if (this.velY < 0) {
+                            this.y = platform.y + platform.height;
+                            this.velY = 0;
+                            // Mystery block hit
+                            if (platform.type === 'mystery' && !platform.hit) {
+                                platform.hit = true;
+                                score += 100;
+                                coins++;
+                                createParticles(platform.x + platform.width/2, platform.y, '#FFD700', 10);
+                            }
+                        }
+                    }
+                }
+
+                // Screen bounds
+                if (this.x < 0) this.x = 0;
+                if (this.x + this.width > canvas.width) this.x = canvas.width - this.width;
+
+                // Fall off screen
+                if (this.y > canvas.height) {
+                    lives--;
+                    this.reset();
+                }
+
+                // Enemy collision
+                if (!this.invincible) {
+                    for (let i = enemies.length - 1; i >= 0; i--) {
+                        let enemy = enemies[i];
+                        if (this.collidesWith(enemy)) {
+                            if (this.velY > 0 && this.y + this.height < enemy.y + enemy.height/2 + 10) {
+                                // Stomp enemy
+                                enemies.splice(i, 1);
+                                this.velY = JUMP_STRENGTH / 2;
+                                score += 100;
+                                createParticles(enemy.x + enemy.width/2, enemy.y, '#8B4513', 8);
+                            } else {
+                                // Take damage
+                                lives--;
+                                this.invincible = true;
+                                this.invincibleTimer = 120;
+                                this.reset();
+                            }
+                        }
+                    }
+                }
+
+                // Invincibility timer
+                if (this.invincible) {
+                    this.invincibleTimer--;
+                    if (this.invincibleTimer <= 0) {
+                        this.invincible = false;
+                    }
+                }
+
+                // Coin collection
+                for (let i = coinsArray.length - 1; i >= 0; i--) {
+                    let coin = coinsArray[i];
+                    if (this.collidesWith(coin)) {
+                        coinsArray.splice(i, 1);
+                        coins++;
+                        score += 50;
+                        createParticles(coin.x + coin.width/2, coin.y, '#FFD700', 5);
+                    }
+                }
+            }
+
+            collidesWith(obj) {
+                return this.x < obj.x + obj.width &&
+                       this.x + this.width > obj.x &&
+                       this.y < obj.y + obj.height &&
+                       this.y + this.height > obj.y;
+            }
+
+            reset() {
+                this.x = 50;
+                this.y = canvas.height - 100;
+                this.velX = 0;
+                this.velY = 0;
+            }
+
+            draw() {
+                if (this.invincible && Math.floor(this.invincibleTimer / 5) % 2 === 0) {
+                    return; // Blink effect
+                }
+
+                ctx.save();
+                if (!this.facingRight) {
+                    ctx.translate(this.x + this.width, this.y);
+                    ctx.scale(-1, 1);
+                    ctx.translate(0, 0);
+                } else {
+                    ctx.translate(this.x, this.y);
+                }
+
+                // Hat
+                ctx.fillStyle = '#E31C25';
+                ctx.fillRect(5, 0, 25, 8);
+                ctx.fillRect(2, 8, 31, 7);
+
+                // Face
+                ctx.fillStyle = '#FFD9B3';
+                ctx.fillRect(5, 15, 25, 14);
+
+                // Eyes
+                ctx.fillStyle = '#000';
+                ctx.fillRect(10, 19, 4, 5);
+                ctx.fillRect(21, 19, 4, 5);
+
+                // Mustache
+                ctx.fillStyle = '#4A2C0A';
+                ctx.fillRect(8, 26, 19, 3);
+
+                // Shirt
+                ctx.fillStyle = '#E31C25';
+                ctx.fillRect(5, 29, 25, 8);
+
+                // Overalls
+                ctx.fillStyle = '#1E90FF';
+                ctx.fillRect(3, 35, 29, 10);
+
+                // Legs (animated)
+                if (this.animFrame === 0 || this.onGround && this.velX === 0) {
+                    ctx.fillRect(5, 40, 10, 5);
+                    ctx.fillRect(20, 40, 10, 5);
+                } else {
+                    ctx.fillRect(2, 40, 10, 5);
+                    ctx.fillRect(23, 40, 10, 5);
+                }
+
+                ctx.restore();
+            }
+        }
+
+        // ==================== PLATFORM CLASS ====================
+        class Platform {
+            constructor(x, y, width, height, type = 'ground') {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.type = type;
+                this.hit = false;
+            }
+
+            draw() {
+                ctx.save();
+
+                if (this.type === 'ground') {
+                    // Grass top
+                    ctx.fillStyle = '#228B22';
+                    ctx.fillRect(this.x, this.y, this.width, 8);
+                    // Dirt
+                    ctx.fillStyle = '#8B4513';
+                    ctx.fillRect(this.x, this.y + 8, this.width, this.height - 8);
+                    // Texture
+                    ctx.fillStyle = '#654321';
+                    for (let i = 0; i < this.width; i += 30) {
+                        ctx.fillRect(this.x + i, this.y + 15, 2, this.height - 20);
+                    }
+                } else if (this.type === 'brick') {
+                    ctx.fillStyle = '#CD5C1C';
+                    ctx.fillRect(this.x, this.y, this.width, this.height);
+                    // Brick pattern
+                    ctx.strokeStyle = '#8B3A0E';
+                    ctx.lineWidth = 2;
+                    for (let row = 0; row < 2; row++) {
+                        let offset = row % 2 === 0 ? 0 : 15;
+                        for (let col = -1; col < this.width / 30 + 1; col++) {
+                            ctx.strokeRect(this.x + col * 30 + offset, this.y + row * 15, 30, 15);
+                        }
+                    }
+                } else if (this.type === 'mystery') {
+                    if (this.hit) {
+                        ctx.fillStyle = '#8B4513';
+                        ctx.fillRect(this.x, this.y, this.width, this.height);
+                    } else {
+                        ctx.fillStyle = '#FFD700';
+                        ctx.fillRect(this.x, this.y, this.width, this.height);
+                        ctx.strokeStyle = '#FFA500';
+                        ctx.lineWidth = 3;
+                        ctx.strokeRect(this.x, this.y, this.width, this.height);
+                        // Question mark
+                        ctx.fillStyle = '#FFF';
+                        ctx.font = 'bold 20px Arial';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('?', this.x + this.width/2, this.y + this.height/2 + 7);
+                    }
+                } else if (this.type === 'pipe') {
+                    // Pipe body
+                    ctx.fillStyle = '#228B22';
+                    ctx.fillRect(this.x + 5, this.y + 20, this.width - 10, this.height - 20);
+                    // Pipe top
+                    ctx.fillStyle = '#32CD32';
+                    ctx.fillRect(this.x, this.y, this.width, 20);
+                    // Highlight
+                    ctx.fillStyle = '#90EE90';
+                    ctx.fillRect(this.x + 8, this.y + 25, 5, this.height - 30);
+                }
+
+                ctx.restore();
+            }
+        }
+
+        // ==================== ENEMY CLASS ====================
+        class Enemy {
+            constructor(x, y, leftBound, rightBound) {
+                this.x = x;
+                this.y = y;
+                this.width = 32;
+                this.height = 32;
+                this.velX = ENEMY_SPEED;
+                this.leftBound = leftBound;
+                this.rightBound = rightBound;
+                this.animFrame = 0;
+                this.animTimer = 0;
+            }
+
+            update() {
+                this.x += this.velX;
+                if (this.x <= this.leftBound || this.x + this.width >= this.rightBound) {
+                    this.velX = -this.velX;
+                }
+
+                this.animTimer++;
+                if (this.animTimer > 15) {
+                    this.animFrame = (this.animFrame + 1) % 2;
+                    this.animTimer = 0;
+                }
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+
+                // Body
+                ctx.fillStyle = '#8B4513';
+                ctx.beginPath();
+                ctx.ellipse(16, 12, 14, 12, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Eyes
+                ctx.fillStyle = '#FFF';
+                ctx.beginPath();
+                ctx.ellipse(9, 10, 5, 6, 0, 0, Math.PI * 2);
+                ctx.ellipse(23, 10, 5, 6, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Pupils
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.ellipse(10, 11, 2, 3, 0, 0, Math.PI * 2);
+                ctx.ellipse(22, 11, 2, 3, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Feet
+                ctx.fillStyle = '#654321';
+                if (this.animFrame === 0) {
+                    ctx.beginPath();
+                    ctx.ellipse(8, 28, 7, 5, 0, 0, Math.PI * 2);
+                    ctx.ellipse(24, 28, 7, 5, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    ctx.beginPath();
+                    ctx.ellipse(6, 28, 7, 5, 0, 0, Math.PI * 2);
+                    ctx.ellipse(26, 28, 7, 5, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            }
+        }
+
+        // ==================== COIN CLASS ====================
+        class Coin {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 20;
+                this.height = 20;
+                this.originalY = y;
+                this.floatOffset = Math.random() * Math.PI * 2;
+            }
+
+            update() {
+                this.floatOffset += 0.08;
+                this.y = this.originalY + Math.sin(this.floatOffset) * 4;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x + this.width/2, this.y + this.height/2);
+
+                // Coin body
+                ctx.fillStyle = '#FFD700';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, 10, 10, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Inner circle
+                ctx.fillStyle = '#FFA500';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, 5, 5, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Shine
+                ctx.fillStyle = '#FFF';
+                ctx.beginPath();
+                ctx.ellipse(-3, -3, 2, 2, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.restore();
+            }
+        }
+
+        // ==================== CLOUD CLASS ====================
+        class Cloud {
+            constructor(x, y, size = 1) {
+                this.x = x;
+                this.y = y;
+                this.size = size;
+                this.speed = 0.2 + Math.random() * 0.3;
+            }
+
+            update() {
+                this.x -= this.speed;
+                if (this.x < -100) {
+                    this.x = canvas.width + 50;
+                    this.y = 30 + Math.random() * 80;
+                }
+            }
+
+            draw() {
+                ctx.fillStyle = '#FFF';
+                ctx.beginPath();
+                ctx.ellipse(this.x, this.y, 25 * this.size, 20 * this.size, 0, 0, Math.PI * 2);
+                ctx.ellipse(this.x + 25 * this.size, this.y - 5, 30 * this.size, 25 * this.size, 0, 0, Math.PI * 2);
+                ctx.ellipse(this.x + 55 * this.size, this.y, 25 * this.size, 20 * this.size, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // ==================== PARTICLE SYSTEM ====================
+        let particles = [];
+
+        function createParticles(x, y, color, count) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    velX: (Math.random() - 0.5) * 8,
+                    velY: (Math.random() - 0.5) * 8 - 3,
+                    size: 3 + Math.random() * 4,
+                    color: color,
+                    life: 30
+                });
+            }
+        }
+
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.velX;
+                p.y += p.velY;
+                p.velY += 0.3;
+                p.life--;
+                p.size *= 0.95;
+                if (p.life <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        function drawParticles() {
+            for (let p of particles) {
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = p.life / 30;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        // ==================== LEVEL CREATION ====================
+        let player;
+        let platforms = [];
+        let enemies = [];
+        let coinsArray = [];
+        let clouds = [];
+
+        function createLevel() {
+            platforms = [];
+            enemies = [];
+            coinsArray = [];
+            particles = [];
+
+            // Ground level = canvas.height - 40 = 460
+            // Player height = 45, jadi player berdiri di y = 415
+            // Jump height dengan v=-13, g=0.5: h = v²/2g = 169/1 = 169 pixel
+            // Jadi bisa mencapai y = 415 - 169 = 246
+
+            player = new Player(50, canvas.height - 100);
+
+            // Ground
+            platforms.push(new Platform(0, canvas.height - 40, canvas.width, 40, 'ground'));
+
+            // Platform bertingkat (mudah dicapai dengan lompatan)
+            // Level 1: Dekat tanah (gap ~80-100 pixel dari ground)
+            platforms.push(new Platform(100, 380, 100, 20, 'brick'));
+            platforms.push(new Platform(280, 380, 100, 20, 'brick'));
+            platforms.push(new Platform(500, 380, 120, 20, 'brick'));
+            
+            // Level 2: Medium height (bisa dicapai dari level 1)
+            platforms.push(new Platform(180, 310, 100, 20, 'brick'));
+            platforms.push(new Platform(400, 310, 100, 20, 'brick'));
+            platforms.push(new Platform(620, 330, 100, 20, 'brick'));
+            
+            // Level 3: Higher (bisa dicapai dari level 2)
+            platforms.push(new Platform(300, 240, 100, 20, 'brick'));
+            platforms.push(new Platform(520, 260, 100, 20, 'brick'));
+
+            // Mystery blocks - posisi tinggi dengan ruang cukup di bawahnya (min 60 pixel dari platform/ground)
+            platforms.push(new Platform(130, 310, 35, 35, 'mystery')); // Di atas platform level 1
+            platforms.push(new Platform(320, 240, 35, 35, 'mystery')); // Di atas platform level 2
+            platforms.push(new Platform(550, 260, 35, 35, 'mystery')); // Di atas platform level 2
+
+            // Pipa (lebih pendek)
+            platforms.push(new Platform(720, canvas.height - 90, 50, 50, 'pipe'));
+
+            // Enemies - di tanah dan platform
+            enemies.push(new Enemy(200, canvas.height - 72, 100, 350));
+            enemies.push(new Enemy(450, canvas.height - 72, 350, 600));
+            enemies.push(new Enemy(420, 278, 400, 500)); // Di platform level 2
+
+            // Coins - tersebar di udara dan platform
+            const coinPositions = [
+                // Di atas platform level 1
+                [120, 350], [160, 350],
+                [300, 350], [340, 350],
+                [520, 350], [560, 350],
+                // Di atas platform level 2
+                [200, 280], [240, 280],
+                [420, 280], [460, 280],
+                // Di udara (jalur lompat)
+                [380, 200], [420, 200],
+                // Dekat tanah
+                [600, 420], [640, 420]
+            ];
+            for (let pos of coinPositions) {
+                coinsArray.push(new Coin(pos[0], pos[1]));
+            }
+
+            // Clouds
+            clouds = [];
+            for (let i = 0; i < 5; i++) {
+                clouds.push(new Cloud(
+                    i * 180 + Math.random() * 50,
+                    30 + Math.random() * 70,
+                    0.6 + Math.random() * 0.6
+                ));
+            }
+        }
+
+        // ==================== DRAWING FUNCTIONS ====================
+        function drawBackground() {
+            // Sky gradient
+            let gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            gradient.addColorStop(0, '#87CEEB');
+            gradient.addColorStop(0.7, '#B0E0E6');
+            gradient.addColorStop(1, '#98FB98');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Hills
+            ctx.fillStyle = '#228B22';
+            drawHill(100, canvas.height - 40, 150, 80);
+            drawHill(400, canvas.height - 40, 200, 100);
+            drawHill(650, canvas.height - 40, 120, 60);
+        }
+
+        function drawHill(x, baseY, width, height) {
+            ctx.beginPath();
+            ctx.moveTo(x - width/2, baseY);
+            ctx.quadraticCurveTo(x, baseY - height, x + width/2, baseY);
+            ctx.fill();
+        }
+
+        function drawHUD() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(10, 10, 150, 80);
+            ctx.fillRect(canvas.width - 110, 10, 100, 55);
+
+            ctx.fillStyle = '#FFF';
+            ctx.font = '14px Arial';
+            ctx.textAlign = 'left';
+            ctx.fillText(`Score: ${score}`, 20, 35);
+            ctx.fillText(`Coins: ${coins}`, 20, 55);
+            ctx.fillText(`Lives: ${lives}`, 20, 75);
+
+            ctx.textAlign = 'right';
+            ctx.fillText(`Level ${level}`, canvas.width - 20, 35);
+            ctx.fillText(`Hi: ${highScore}`, canvas.width - 20, 55);
+        }
+
+        function drawMenu() {
+            drawBackground();
+            for (let cloud of clouds) cloud.draw();
+
+            // Title box
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillRect(canvas.width/2 - 200, 80, 400, 350);
+            ctx.strokeStyle = '#FFD700';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(canvas.width/2 - 200, 80, 400, 350);
+
+            // Title
+            ctx.fillStyle = '#E31C25';
+            ctx.font = 'bold 40px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('SUPER MARIO', canvas.width/2, 140);
+
+            ctx.fillStyle = '#FFF';
+            ctx.font = '16px Arial';
+            ctx.fillText('Web Version', canvas.width/2, 170);
+
+            // Instructions
+            ctx.font = '14px Arial';
+            const instructions = [
+                'Kontrol:',
+                '← → atau A D - Bergerak',
+                'SPACE atau W - Lompat',
+                'ESC - Pause',
+                '',
+                'Kumpulkan koin!',
+                'Injak musuh untuk mengalahkan!',
+                '',
+                `High Score: ${highScore}`
+            ];
+
+            let y = 220;
+            for (let line of instructions) {
+                ctx.fillText(line, canvas.width/2, y);
+                y += 25;
+            }
+
+            // Start prompt
+            ctx.fillStyle = '#FFD700';
+            ctx.font = 'bold 18px Arial';
+            ctx.fillText('Tekan SPACE untuk mulai!', canvas.width/2, 400);
+
+            // Animated Mario
+            let marioY = 420 + Math.sin(Date.now() / 200) * 5;
+            ctx.fillStyle = '#E31C25';
+            ctx.fillRect(canvas.width/2 - 15, marioY - 30, 30, 40);
+        }
+
+        function drawPause() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = '#FFF';
+            ctx.font = 'bold 48px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('PAUSED', canvas.width/2, canvas.height/2 - 30);
+
+            ctx.font = '20px Arial';
+            ctx.fillText('Tekan SPACE untuk lanjut', canvas.width/2, canvas.height/2 + 20);
+            ctx.fillText('Tekan ESC untuk ke menu', canvas.width/2, canvas.height/2 + 50);
+        }
+
+        function drawGameOver() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = '#E31C25';
+            ctx.font = 'bold 56px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('GAME OVER', canvas.width/2, canvas.height/2 - 60);
+
+            ctx.fillStyle = '#FFF';
+            ctx.font = '28px Arial';
+            ctx.fillText(`Final Score: ${score}`, canvas.width/2, canvas.height/2);
+
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('marioHighScore', highScore);
+                ctx.fillStyle = '#FFD700';
+                ctx.font = '22px Arial';
+                ctx.fillText('🎉 New High Score! 🎉', canvas.width/2, canvas.height/2 + 40);
+            }
+
+            ctx.fillStyle = '#FFF';
+            ctx.font = '18px Arial';
+            ctx.fillText('Tekan SPACE untuk main lagi', canvas.width/2, canvas.height/2 + 90);
+            ctx.fillText('Tekan ESC untuk ke menu', canvas.width/2, canvas.height/2 + 120);
+        }
+
+        // ==================== GAME LOOP ====================
+        function gameLoop() {
+            // Update
+            if (gameState === 'playing') {
+                player.update(platforms, enemies, coinsArray);
+                for (let enemy of enemies) enemy.update();
+                for (let coin of coinsArray) coin.update();
+                for (let cloud of clouds) cloud.update();
+                updateParticles();
+
+                if (lives <= 0) {
+                    gameState = 'gameOver';
+                }
+            } else if (gameState === 'menu') {
+                for (let cloud of clouds) cloud.update();
+            }
+
+            // Draw
+            if (gameState === 'menu') {
+                drawMenu();
+            } else {
+                drawBackground();
+                for (let cloud of clouds) cloud.draw();
+                for (let platform of platforms) platform.draw();
+                for (let coin of coinsArray) coin.draw();
+                for (let enemy of enemies) enemy.draw();
+                player.draw();
+                drawParticles();
+                drawHUD();
+
+                if (gameState === 'paused') {
+                    drawPause();
+                } else if (gameState === 'gameOver') {
+                    drawGameOver();
+                }
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // ==================== INPUT HANDLING ====================
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+            if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') keys.up = true;
+            if (e.key === ' ') {
+                keys.space = true;
+                e.preventDefault();
+
+                if (gameState === 'menu') {
+                    gameState = 'playing';
+                    score = 0;
+                    coins = 0;
+                    lives = 3;
+                    createLevel();
+                } else if (gameState === 'paused') {
+                    gameState = 'playing';
+                } else if (gameState === 'gameOver') {
+                    gameState = 'playing';
+                    score = 0;
+                    coins = 0;
+                    lives = 3;
+                    createLevel();
+                }
+            }
+            if (e.key === 'Escape') {
+                if (gameState === 'playing') {
+                    gameState = 'paused';
+                } else if (gameState === 'paused' || gameState === 'gameOver') {
+                    gameState = 'menu';
+                }
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+            if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') keys.up = false;
+            if (e.key === ' ') keys.space = false;
+        });
+
+        // Mobile controls
+        const btnLeft = document.getElementById('btnLeft');
+        const btnRight = document.getElementById('btnRight');
+        const btnUp = document.getElementById('btnUp');
+        const btnJump = document.getElementById('btnJump');
+
+        function addMobileControl(btn, key) {
+            btn.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                keys[key] = true;
+                if (key === 'space' && (gameState === 'menu' || gameState === 'gameOver')) {
+                    gameState = 'playing';
+                    if (gameState !== 'playing') {
+                        score = 0;
+                        coins = 0;
+                        lives = 3;
+                    }
+                    createLevel();
+                }
+            });
+            btn.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                keys[key] = false;
+            });
+        }
+
+        addMobileControl(btnLeft, 'left');
+        addMobileControl(btnRight, 'right');
+        addMobileControl(btnUp, 'up');
+        addMobileControl(btnJump, 'space');
+
+        // ==================== INITIALIZE ====================
+        createLevel();
+        gameLoop();
+    </script>
+</body>
+</html>
